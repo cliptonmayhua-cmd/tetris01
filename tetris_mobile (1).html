@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <!-- Ensure proper scaling and disable double-tap zoom on mobile -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Mobile Tetris</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom styles to prevent scrolling and selection during gameplay */
+        body {
+            overscroll-behavior-y: contain;
+            touch-action: none; /* Prevents default touch actions like panning */
+            -webkit-user-select: none;
+            user-select: none;
+            background-color: #0f172a; /* Tailwind slate-900 */
+            color: #f8fafc; /* Tailwind slate-50 */
+        }
+        
+        .game-container {
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            height: 100dvh; /* Use dynamic viewport height for mobile browsers */
+            max-width: 500px;
+            margin: 0 auto;
+        }
+
+        /* Ensure the canvas maintains the 10x20 aspect ratio (1:2) */
+        #gameCanvas {
+            background-color: #1e293b; /* slate-800 */
+            border: 2px solid #334155; /* slate-700 */
+            box-shadow: 0 0 15px rgba(0, 0, 0, 0.5);
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            image-rendering: pixelated;
+        }
+
+        #nextPieceCanvas {
+            background-color: #1e293b;
+            border: 2px solid #334155;
+            width: 80px;
+            height: 80px;
+        }
+
+        /* Touch control button styling */
+        .control-btn {
+            background-color: #334155;
+            border-radius: 0.75rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            transition: background-color 0.1s, transform 0.1s;
+            color: white;
+        }
+        .control-btn:active, .control-btn.active {
+            background-color: #475569;
+            transform: scale(0.95);
+        }
+        
+        /* Modal overlay */
+        #gameOverOverlay {
+            backdrop-filter: blur(4px);
+        }
+    </style>
+</head>
+<body class="overflow-hidden">
+
+<div class="game-container p-4">
+    
+    <!-- Header: Title, Score, and Next Piece -->
+    <div class="flex justify-between items-center mb-3 shrink-0 gap-2">
+        <div>
+            <div class="flex items-center gap-2">
+                <h1 class="text-2xl sm:text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-emerald-400 tracking-wider">TETRIS</h1>
+                <button id="fullscreenBtn" title="Pantalla Completa" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition active:scale-95">
+                    <svg id="fsEnterIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+                    <svg id="fsExitIcon" class="hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg>
+                </button>
+            </div>
+            <div class="text-lg sm:text-xl mt-0.5 text-slate-300">Score: <span id="score" class="font-mono font-bold text-white">0</span></div>
+            <div class="flex gap-3 text-xs sm:text-sm text-slate-400">
+                <div>Level: <span id="level" class="font-mono font-bold text-white">1</span></div>
+                <div>Lines: <span id="lines" class="font-mono font-bold text-white">0</span></div>
+            </div>
+        </div>
+        <div class="flex flex-col items-center">
+            <span class="text-xs uppercase tracking-widest text-slate-400 mb-1">Next</span>
+            <canvas id="nextPieceCanvas" width="80" height="80" class="rounded-md"></canvas>
+        </div>
+    </div>
+
+    <!-- Game Board Area -->
+    <div class="flex-grow flex justify-center items-center relative min-h-0">
+        <div class="relative h-full" style="aspect-ratio: 1/2;">
+            <canvas id="gameCanvas" width="300" height="600" class="rounded-lg"></canvas>
+            
+            <!-- Game Over Modal -->
+            <div id="gameOverOverlay" class="hidden absolute inset-0 bg-slate-900/80 flex-col items-center justify-center rounded-lg z-10">
+                <h2 class="text-4xl font-bold text-red-500 mb-2 drop-shadow-md">GAME OVER</h2>
+                <p class="text-lg text-slate-200 mb-6">Final Score: <span id="finalScore" class="font-bold text-white">0</span></p>
+                <button id="restartBtn" class="bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700 text-white font-bold py-3 px-8 rounded-full shadow-lg transform transition active:scale-95">
+                    PLAY AGAIN
+                </button>
+            </div>
+
+            <!-- Start Modal -->
+            <div id="startOverlay" class="absolute inset-0 bg-slate-900/90 flex flex-col items-center justify-center rounded-lg z-20">
+                <div class="w-16 h-16 mb-6">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-blue-400 w-full h-full">
+                        <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                        <line x1="3" y1="9" x2="21" y2="9"></line>
+                        <line x1="9" y1="21" x2="9" y2="9"></line>
+                    </svg>
+                </div>
+                <button id="startBtn" class="bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold py-3 px-8 rounded-full shadow-lg transform transition active:scale-95 animate-pulse">
+                    START GAME
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Mobile Controls Area -->
+    <div class="shrink-0 mt-4 h-48 grid grid-cols-3 gap-2">
+        <!-- Top Row -->
+        <div class="col-start-2">
+            <button id="btnRotate" class="control-btn w-full h-full pb-1">
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+            </button>
+        </div>
+        <div class="col-start-3">
+             <button id="btnHardDrop" class="control-btn w-full h-full bg-red-900/40 text-red-400">
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M19 12l-7 7-7-7"/></svg>
+             </button>
+        </div>
+        
+        <!-- Bottom Row -->
+        <button id="btnLeft" class="control-btn w-full h-full">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+        </button>
+        <button id="btnDown" class="control-btn w-full h-full">
+             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
+        </button>
+        <button id="btnRight" class="control-btn w-full h-full">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+        </button>
+    </div>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const nextCanvas = document.getElementById('nextPieceCanvas');
+const nextCtx = nextCanvas.getContext('2d');
+
+const ROWS = 20;
+const COLS = 10;
+const BLOCK_SIZE = canvas.width / COLS;
+
+// Colors for the Tetrominoes
+const COLORS = [
+    '#1e293b', // 0: Empty (slate-800)
+    '#06b6d4', // 1: Cyan (I)
+    '#3b82f6', // 2: Blue (J)
+    '#f97316', // 3: Orange (L)
+    '#eab308', // 4: Yellow (O)
+    '#22c55e', // 5: Green (S)
+    '#a855f7', // 6: Purple (T)
+    '#ef4444'  // 7: Red (Z)
+];
+
+// Tetromino Definitions (Shapes)
+const SHAPES = [
+    [], // Empty
+    [[0, 0, 0, 0], [1, 1, 1, 1], [0, 0, 0, 0], [0, 0, 0, 0]], // I
+    [[2, 0, 0], [2, 2, 2], [0, 0, 0]], // J
+    [[0, 0, 3], [3, 3, 3], [0, 0, 0]], // L
+    [[4, 4], [4, 4]], // O
+    [[0, 5, 5], [5, 5, 0], [0, 0, 0]], // S
+    [[0, 6, 0], [6, 6, 6], [0, 0, 0]], // T
+    [[7, 7, 0], [0, 7, 7], [0, 0, 0]]  // Z
+];
+
+let board = [];
+let score = 0;
+let level = 1;
+let linesClearedTotal = 0;
+let isGameOver = false;
+let isGameRunning = false;
+let dropCounter = 0;
+let dropInterval = 1000; // ms per drop
+let lastTime = 0;
+let animationId;
+
+let currentPiece = null;
+let nextPiece = null;
+
+// Audio context placeholder (could add sound later, keeping it quiet for now)
+// No alert() used.
+
+function createMatrix(w, h) {
+    const matrix = [];
+    for (let i = 0; i < h; i++) {
+        matrix.push(new Array(w).fill(0));
+    }
+    return matrix;
+}
+
+function getRandomPiece() {
+    const typeId = Math.floor(Math.random() * 7) + 1;
+    const matrix = SHAPES[typeId].map(row => [...row]); // Deep copy
+    return {
+        matrix: matrix,
+        pos: { x: Math.floor(COLS / 2) - Math.floor(matrix[0].length / 2), y: 0 },
+        type: typeId
+    };
+}
+
+function drawBlock(ctx, x, y, colorIndex, blockSize) {
+    if (colorIndex === 0) return;
+    
+    ctx.fillStyle = COLORS[colorIndex];
+    ctx.fillRect(x * blockSize, y * blockSize, blockSize, blockSize);
+    
+    // Add shading for a 3D effect
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+    ctx.fillRect(x * blockSize, y * blockSize, blockSize, blockSize * 0.15); // Top highlight
+    ctx.fillRect(x * blockSize, y * blockSize, blockSize * 0.15, blockSize); // Left highlight
+    
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+    ctx.fillRect(x * blockSize, y * blockSize + blockSize * 0.85, blockSize, blockSize * 0.15); // Bottom shadow
+    ctx.fillRect(x * blockSize + blockSize * 0.85, y * blockSize, blockSize * 0.15, blockSize); // Right shadow
+    
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x * blockSize, y * blockSize, blockSize, blockSize);
+}
+
+function drawMatrix(matrix, offset, context, bSize = BLOCK_SIZE) {
+    matrix.forEach((row, y) => {
+        row.forEach((value, x) => {
+            if (value !== 0) {
+                drawBlock(context, x + offset.x, y + offset.y, value, bSize);
+            }
+        });
+    });
+}
+
+function draw() {
+    // Clear main canvas
+    ctx.fillStyle = COLORS[0];
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Draw Board
+    drawMatrix(board, { x: 0, y: 0 }, ctx);
+
+    // Draw Ghost Piece
+    if (currentPiece && !isGameOver) {
+        let ghostY = currentPiece.pos.y;
+        while (!collide(board, { ...currentPiece, pos: { x: currentPiece.pos.x, y: ghostY + 1 } })) {
+            ghostY++;
+        }
+        
+        ctx.globalAlpha = 0.2;
+        drawMatrix(currentPiece.matrix, { x: currentPiece.pos.x, y: ghostY }, ctx);
+        ctx.globalAlpha = 1.0;
+        
+        // Draw Current Piece
+        drawMatrix(currentPiece.matrix, currentPiece.pos, ctx);
+    }
+}
+
+function drawNextPiece() {
+    nextCtx.fillStyle = COLORS[0];
+    nextCtx.fillRect(0, 0, nextCanvas.width, nextCanvas.height);
+    
+    if (nextPiece) {
+        const bSize = 20; // smaller blocks for preview
+        const offsetX = (nextCanvas.width / bSize - nextPiece.matrix[0].length) / 2;
+        const offsetY = (nextCanvas.height / bSize - nextPiece.matrix.length) / 2;
+        drawMatrix(nextPiece.matrix, { x: offsetX, y: offsetY }, nextCtx, bSize);
+    }
+}
+
+function collide(board, piece) {
+    const m = piece.matrix;
+    const o = piece.pos;
+    for (let y = 0; y < m.length; ++y) {
+        for (let x = 0; x < m[y].length; ++x) {
+            if (m[y][x] !== 0 &&
+               (board[y + o.y] && board[y + o.y][x + o.x]) !== 0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+function merge(board, piece) {
+    piece.matrix.forEach((row, y) => {
+        row.forEach((value, x) => {
+            if (value !== 0) {
+                board[y + piece.pos.y][x + piece.pos.x] = value;
+            }
+        });
+    });
+}
+
+function rotate(matrix, dir) {
+    // Transpose
+    for (let y = 0; y < matrix.length; ++y) {
+        for (let x = 0; x < y; ++x) {
+            [matrix[x][y], matrix[y][x]] = [matrix[y][x], matrix[x][y]];
+        }
+    }
+    // Reverse rows
+    if (dir > 0) {
+        matrix.forEach(row => row.reverse());
+    } else {
+        matrix.reverse();
+    }
+}
+
+function pieceRotate() {
+    if (!currentPiece || isGameOver) return;
+    const originalX = currentPiece.pos.x;
+    const originalMatrix = currentPiece.matrix.map(row => [...row]);
+    
+    rotate(currentPiece.matrix, 1);
+    
+    // Safe wall-kick offsets limited to prevent erratic horizontal drifting
+    const kickOffsets = [0, -1, 1, -2, 2];
+    let kicked = false;
+    
+    for (const offset of kickOffsets) {
+        currentPiece.pos.x = originalX + offset;
+        if (!collide(board, currentPiece)) {
+            kicked = true;
+            break;
+        }
+    }
+    
+    if (!kicked) {
+        currentPiece.matrix = originalMatrix;
+        currentPiece.pos.x = originalX;
+    }
+}
+
+function pieceMove(offset) {
+    if (!currentPiece) return;
+    currentPiece.pos.x += offset;
+    if (collide(board, currentPiece)) {
+        currentPiece.pos.x -= offset;
+    }
+}
+
+function pieceDrop() {
+    if (!currentPiece) return;
+    currentPiece.pos.y++;
+    if (collide(board, currentPiece)) {
+        currentPiece.pos.y--;
+        merge(board, currentPiece);
+        spawnNextPiece();
+        arenaSweep();
+    }
+    dropCounter = 0;
+}
+
+function hardDrop() {
+    if (!currentPiece) return;
+    while (!collide(board, currentPiece)) {
+        currentPiece.pos.y++;
+    }
+    currentPiece.pos.y--;
+    merge(board, currentPiece);
+    spawnNextPiece();
+    arenaSweep();
+    dropCounter = 0;
+}
+
+function arenaSweep() {
+    let rowCount = 0;
+    outer: for (let y = board.length - 1; y >= 0; --y) {
+        for (let x = 0; x < board[y].length; ++x) {
+            if (board[y][x] === 0) {
+                continue outer;
+            }
+        }
+
+        const row = board.splice(y, 1)[0].fill(0);
+        board.unshift(row);
+        ++y; // check same y again since everything shifted down
+        rowCount++;
+    }
+
+    if (rowCount > 0) {
+        // Tetris scoring system roughly
+        const scores = [0, 100, 300, 500, 800];
+        score += scores[rowCount] * level;
+        linesClearedTotal += rowCount;
+        const newLevel = Math.floor(linesClearedTotal / 10) + 1;
+        if (newLevel !== level) {
+            level = newLevel;
+            clearAllControlTimers(); // Prevent stuck auto-repeat on level transition
+        }
+        dropInterval = Math.max(100, 1000 - (level - 1) * 90);
+        updateScore();
+    }
+}
+
+function spawnNextPiece() {
+    currentPiece = nextPiece;
+    nextPiece = getRandomPiece();
+    drawNextPiece();
+
+    if (collide(board, currentPiece)) {
+        gameOver();
+    }
+}
+
+function updateScore() {
+    document.getElementById('score').innerText = score;
+    document.getElementById('level').innerText = level;
+    document.getElementById('lines').innerText = linesClearedTotal;
+}
+
+function gameOver() {
+    isGameOver = true;
+    isGameRunning = false;
+    clearAllControlTimers();
+    if (animationId) {
+        cancelAnimationFrame(animationId);
+        animationId = null;
+    }
+    document.getElementById('gameOverOverlay').classList.remove('hidden');
+    document.getElementById('gameOverOverlay').classList.add('flex');
+    document.getElementById('finalScore').innerText = score;
+}
+
+function resetGame() {
+    clearAllControlTimers();
+    board = createMatrix(COLS, ROWS);
+    score = 0;
+    level = 1;
+    linesClearedTotal = 0;
+    dropInterval = 1000;
+    isGameOver = false;
+    isGameRunning = true;
+    
+    document.getElementById('gameOverOverlay').classList.add('hidden');
+    document.getElementById('gameOverOverlay').classList.remove('flex');
+    document.getElementById('startOverlay').classList.add('hidden');
+    
+    updateScore();
+    nextPiece = getRandomPiece();
+    spawnNextPiece();
+    
+    lastTime = performance.now();
+    dropCounter = 0;
+    
+    if (animationId) cancelAnimationFrame(animationId);
+    animationId = requestAnimationFrame(update);
+}
+
+function update(time = 0) {
+    if (!isGameRunning || isGameOver) return;
+
+    // Clamp deltaTime to avoid huge jumps when switching tabs or on frame drops
+    const rawDelta = lastTime ? time - lastTime : 0;
+    const deltaTime = Math.min(Math.max(rawDelta, 0), 100);
+    lastTime = time;
+
+    dropCounter += deltaTime;
+    if (dropCounter > dropInterval) {
+        pieceDrop();
+    }
+
+    draw();
+    animationId = requestAnimationFrame(update);
+}
+// Mobile Controls with isolated per-button timers to prevent leaked/duplicate intervals
+const activeTimers = [];
+
+function clearAllControlTimers() {
+    activeTimers.forEach(entry => {
+        if (entry.timeout) clearTimeout(entry.timeout);
+        if (entry.interval) clearInterval(entry.interval);
+        entry.timeout = null;
+        entry.interval = null;
+        entry.active = false;
+        if (entry.btn) entry.btn.classList.remove('active');
+    });
+}
+
+function bindHoldButton(btnId, action, isContinuous = true) {
+    const btn = document.getElementById(btnId);
+    const state = { btn, timeout: null, interval: null, active: false, lastTouchTime: 0 };
+    activeTimers.push(state);
+    
+    const stopAction = (e) => {
+        if (e && e.cancelable) e.preventDefault();
+        state.active = false;
+        btn.classList.remove('active');
+        if (state.timeout) {
+            clearTimeout(state.timeout);
+            state.timeout = null;
+        }
+        if (state.interval) {
+            clearInterval(state.interval);
+            state.interval = null;
+        }
+    };
+
+    const startAction = (e, isTouch) => {
+        if (e && e.cancelable) e.preventDefault();
+        // Ignore ghost mousedown events fired immediately after touchstart
+        if (!isTouch && (Date.now() - state.lastTouchTime < 500)) return;
+        if (isTouch) state.lastTouchTime = Date.now();
+        if (!isGameRunning || isGameOver || state.active) return;
+
+        stopAction(); // Ensure no previous timer exists for this button
+        state.active = true;
+        btn.classList.add('active');
+        action();
+
+        if (isContinuous) {
+            state.timeout = setTimeout(() => {
+                if (!state.active || !isGameRunning || isGameOver) {
+                    stopAction();
+                    return;
+                }
+                state.interval = setInterval(() => {
+                    if (!state.active || !isGameRunning || isGameOver) {
+                        stopAction();
+                        return;
+                    }
+                    action();
+                }, 85);
+            }, 200);
+        }
+    };
+
+    btn.addEventListener('touchstart', (e) => startAction(e, true), { passive: false });
+    btn.addEventListener('touchend', stopAction, { passive: false });
+    btn.addEventListener('touchcancel', stopAction, { passive: false });
+    
+    btn.addEventListener('mousedown', (e) => startAction(e, false));
+    btn.addEventListener('mouseup', stopAction);
+    btn.addEventListener('mouseleave', stopAction);
+}
+
+// Clear stuck controls if the user leaves the app/tab or window loses focus
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearAllControlTimers();
+});
+window.addEventListener('blur', clearAllControlTimers);
+window.addEventListener('pointercancel', clearAllControlTimers);
+
+// Bind the actions
+bindHoldButton('btnLeft', () => pieceMove(-1));
+bindHoldButton('btnRight', () => pieceMove(1));
+bindHoldButton('btnDown', () => pieceDrop());
+bindHoldButton('btnRotate', () => pieceRotate(), false); // Single trigger
+bindHoldButton('btnHardDrop', () => hardDrop(), false); // Single trigger
+
+// Fullscreen Toggle Logic (with vendor prefixes & safe fallback for iOS/mobile)
+const fullscreenBtn = document.getElementById('fullscreenBtn');
+const fsEnterIcon = document.getElementById('fsEnterIcon');
+const fsExitIcon = document.getElementById('fsExitIcon');
+
+function updateFullscreenIcons() {
+    const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
+    fsEnterIcon.classList.toggle('hidden', isFs);
+    fsExitIcon.classList.toggle('hidden', !isFs);
+}
+
+fullscreenBtn.addEventListener('click', () => {
+    const docEl = document.documentElement;
+    const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
+
+    if (!isFs) {
+        const reqFs = docEl.requestFullscreen || docEl.webkitRequestFullscreen || docEl.msRequestFullscreen;
+        if (reqFs) {
+            Promise.resolve(reqFs.call(docEl)).catch(() => {
+                // Gracefully ignore if browser (e.g., iOS Safari) blocks fullscreen
+            });
+        }
+    } else {
+        const exitFs = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+        if (exitFs) {
+            Promise.resolve(exitFs.call(document)).catch(() => {});
+        }
+    }
+});
+
+document.addEventListener('fullscreenchange', updateFullscreenIcons);
+document.addEventListener('webkitfullscreenchange', updateFullscreenIcons);
+
+// Start and Restart Buttons
+document.getElementById('startBtn').addEventListener('click', resetGame);
+document.getElementById('restartBtn').addEventListener('click', resetGame);
+
+// Initial Canvas Setup
+board = createMatrix(COLS, ROWS);
+draw();
+
+</script>
+</body>
+</html>
